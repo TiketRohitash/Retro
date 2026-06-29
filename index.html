@@ -34,14 +34,13 @@
             padding: 20px;
         }
 
-        /* App Layout Workspace */
         .app-workspace {
             display: flex;
             gap: 20px;
             align-items: flex-start;
         }
 
-        /* Sidebar UI */
+        /* Sidebar Style Profiles */
         .sidebar {
             width: 250px;
             background: white;
@@ -78,14 +77,9 @@
             transition: all 0.2s;
             background: #f9fafb;
             border: 1px solid #e5e7eb;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
         }
 
-        .team-item:hover {
-            background: #f3f4f6;
-        }
+        .team-item:hover { background: #f3f4f6; }
 
         .team-item.active {
             background: #3b82f6;
@@ -119,7 +113,7 @@
             border-top: 1px dashed #e5e7eb;
         }
 
-        /* Main Workspace Content */
+        /* Core Workspace Setup */
         .main-content {
             flex-grow: 1;
             display: flex;
@@ -187,16 +181,11 @@
             transition: background 0.2s;
         }
 
-        button:hover {
-            background-color: #2563eb;
-        }
-
+        button:hover { background-color: #2563eb; }
         button.secondary { background-color: #4b5563; }
         button.secondary:hover { background-color: #374151; }
-        
         button.success { background-color: #10b981; }
         button.success:hover { background-color: #059669; }
-
         button.danger { background-color: #ef4444; }
         button.danger:hover { background-color: #dc2626; }
 
@@ -332,7 +321,7 @@
             border-radius: 4px;
         }
 
-        /* Screenshot Mode Cleaners */
+        /* Screenshot Cleaners */
         .screenshot-mode .sidebar,
         .screenshot-mode header,
         .screenshot-mode .card-form,
@@ -371,8 +360,7 @@
     <div class="app-workspace">
         <aside class="sidebar">
             <div class="sidebar-title">👥 Team Boards</div>
-            <ul id="teamContainer" class="team-list">
-                </ul>
+            <ul id="teamContainer" class="team-list"></ul>
             <div class="add-team-form">
                 <input type="text" id="newTeamInput" placeholder="New team name..." maxlength="20">
                 <button onclick="createNewTeam()">➕ Add Team</button>
@@ -384,7 +372,7 @@
             <header id="mainHeader">
                 <div>
                     <h1>Live Sprint Retrospective</h1>
-                    <div id="syncStatusIndicator" class="sync-status sync-connected">🔵 Secured Sync Room: <span id="roomLabel">Connecting...</span></div>
+                    <div id="syncStatusIndicator" class="sync-status sync-connected">🔵 Initializing Core Connection...</div>
                 </div>
                 
                 <div class="controls">
@@ -440,110 +428,88 @@
     </div>
 
     <script>
-        // --- IMMUTABLE APPLICATION CONFIG FILE BLOCK ---
+        // CONFIGURATION PARAMETERS CONFIG BLOCK 
         const APP_CONFIG = {
-            VERSION: "v2.4.2-stable", // Your configuration tracking index
-            BUCKET_URL: "https://kvdb.io/MN96b8vE7PqZ5w4rKmYtS1/",
+            VERSION: "v3.1.0-foolproof",
+            API_BASE: "https://keyvalue.xyz/",
             POLL_INTERVAL_MS: 3000,
             DEFAULT_TEAMS: ["Alpha Squad", "Beta Squad", "General Retro"]
         };
 
         const EMOJI_TYPES = { thumbsUp: '👍', party: '🎉', heart: '❤️', idea: '💡' };
         
-        let state = { wentWell: [], notWell: [], improvements: [], appreciations: [] };
-        let teamsList = [];
-        let selectedTeam = "";
-        let roomID = window.location.hash.substring(1);
+        // Unified Global Blueprint State containing sidebar teams AND card values together
+        let globalRoomState = {
+            teamsList: [...APP_CONFIG.DEFAULT_TEAMS],
+            teamsData: {}
+        };
+        
+        // Build initial structure blocks safely
+        APP_CONFIG.DEFAULT_TEAMS.forEach(team => {
+            globalRoomState.teamsData[team] = { wentWell: [], notWell: [], improvements: [], appreciations: [] };
+        });
 
-        // Auto-configure Room Instance Route ID
-        if (!roomID || roomID.startsWith("room-") === false) {
-            roomID = 'room-' + Math.random().toString(36).substring(2, 10);
-            window.location.hash = roomID;
-        }
+        let selectedTeam = APP_CONFIG.DEFAULT_TEAMS[0];
+        let tokenID = window.location.hash.substring(1);
 
-        window.onload = function() {
-            // Apply Configuration Version parameters to DOM
-            document.getElementById('versionPlaceholder').textContent = `App Index Configuration: ${APP_CONFIG.VERSION}`;
+        window.onload = async function() {
+            document.getElementById('versionPlaceholder').textContent = `App Version Index: ${APP_CONFIG.VERSION}`;
 
-            // Handle author caching profiles
             const savedName = localStorage.getItem('retroAuthor');
             if (savedName) document.getElementById('authorName').value = savedName;
             document.getElementById('authorName').addEventListener('input', (e) => {
                 localStorage.setItem('retroAuthor', e.target.value);
             });
 
-            // Initialize Team Registry from Cache
-            const cachedTeams = localStorage.getItem(`retroTeams_${roomID}`);
-            teamsList = cachedTeams ? JSON.parse(cachedTeams) : [...APP_CONFIG.DEFAULT_TEAMS];
-            
-            // Auto-select first team registry item
-            selectedTeam = localStorage.getItem(`retroSelectedTeam_${roomID}`) || teamsList[0];
-            if (!teamsList.includes(selectedTeam)) selectedTeam = teamsList[0];
+            // If there is no token ID in the URL bar, generate a new one programmatically
+            if (!tokenID) {
+                await generateNewGlobalRoom();
+            } else {
+                // Instantly load local hardware backup to prevent layout flashing
+                const localBackup = localStorage.getItem(`localState_${tokenID}`);
+                if (localBackup) {
+                    globalRoomState = JSON.parse(localBackup);
+                    ensureTeamDataConsistency();
+                    renderSidebar();
+                    renderBoard();
+                }
+                await fetchWorkspaceUpdates();
+            }
 
-            renderSidebar();
-            document.getElementById('roomLabel').textContent = `${roomID} (${selectedTeam})`;
-            
-            // Read immediate layout from local hardware cache fast
-            loadLocalCache();
-            
-            // Boot Core Background Data Pipelines
-            fetchData();
-            setInterval(fetchData, APP_CONFIG.POLL_INTERVAL_MS);
+            // Fire active loop
+            setInterval(fetchWorkspaceUpdates, APP_CONFIG.POLL_INTERVAL_MS);
         };
 
-        // Construct dynamic backend string path variables to isolate team datasets
-        function getBackendPathKey() {
-            const safeTeamSlug = selectedTeam.toLowerCase().replace(/[^a-z0-9]/g, '-');
-            return `${roomID}-${safeTeamSlug}`;
+        async function generateNewGlobalRoom() {
+            try {
+                const response = await fetch(`${APP_CONFIG.API_BASE}new`, { method: 'POST' });
+                if (response.ok) {
+                    const rawToken = await response.text();
+                    tokenID = rawToken.trim().split('/').pop(); // Get pure token string
+                    window.location.hash = tokenID;
+                    await pushWorkspaceUpdates();
+                    renderSidebar();
+                    renderBoard();
+                } else {
+                    setUIErrorState(`Initialization Failure: ${response.status}`);
+                }
+            } catch (err) {
+                setUIErrorState("Local Mode (Sync engine blocked by firewall)");
+            }
         }
 
-        function renderSidebar() {
-            const container = document.getElementById('teamContainer');
-            container.innerHTML = '';
+        function ensureTeamDataConsistency() {
+            if (!globalRoomState.teamsList) globalRoomState.teamsList = [...APP_CONFIG.DEFAULT_TEAMS];
+            if (!globalRoomState.teamsData) globalRoomState.teamsData = {};
             
-            teamsList.forEach(team => {
-                const li = document.createElement('li');
-                li.className = `team-item ${team === selectedTeam ? 'active' : ''}`;
-                li.innerHTML = `<span>${escapeHTML(team)}</span>`;
-                li.onclick = () => switchTeam(team);
-                container.appendChild(li);
+            globalRoomState.teamsList.forEach(t => {
+                if (!globalRoomState.teamsData[t]) {
+                    globalRoomState.teamsData[t] = { wentWell: [], notWell: [], improvements: [], appreciations: [] };
+                }
             });
-        }
-
-        function createNewTeam() {
-            const input = document.getElementById('newTeamInput');
-            const name = input.value.trim();
-            if (!name) return;
-            
-            if (teamsList.map(t => t.toLowerCase()).includes(name.toLowerCase())) {
-                alert('A team with this name already exists.');
-                return;
+            if (!globalRoomState.teamsList.includes(selectedTeam)) {
+                selectedTeam = globalRoomState.teamsList[0];
             }
-
-            teamsList.push(name);
-            localStorage.setItem(`retroTeams_${roomID}`, JSON.stringify(teamsList));
-            input.value = '';
-            switchTeam(name);
-        }
-
-        function switchTeam(teamName) {
-            selectedTeam = teamName;
-            localStorage.setItem(`retroSelectedTeam_${roomID}`, selectedTeam);
-            document.getElementById('roomLabel').textContent = `${roomID} (${selectedTeam})`;
-            
-            renderSidebar();
-            loadLocalCache(); // Swift swap local layout
-            fetchData();     // Pull cloud data update instantly
-        }
-
-        function loadLocalCache() {
-            const localSavedState = localStorage.getItem('retroState_' + getBackendPathKey());
-            if (localSavedState) {
-                state = JSON.parse(localSavedState);
-            } else {
-                state = { wentWell: [], notWell: [], improvements: [], appreciations: [] };
-            }
-            renderBoard();
         }
 
         function setUIErrorState(message) {
@@ -555,47 +521,44 @@
         function setUISuccessState() {
             const indicator = document.getElementById('syncStatusIndicator');
             indicator.className = "sync-status sync-connected";
-            indicator.innerHTML = `🔵 Secured Sync Room: <span>${roomID} (${selectedTeam})</span>`;
+            indicator.innerHTML = `🟢 Live Sync Room: <span>#${tokenID} (${selectedTeam})</span>`;
         }
 
-        async function fetchData() {
-            const currentPathKey = getBackendPathKey();
+        async function fetchWorkspaceUpdates() {
+            if (!tokenID) return;
             try {
-                const response = await fetch(`${APP_CONFIG.BUCKET_URL}${currentPathKey}`);
-                
-                if (response.status === 404) {
-                    await pushData();
-                    return;
-                }
-                
+                const response = await fetch(`${APP_CONFIG.API_BASE}${tokenID}/workspace`);
                 if (response.ok) {
-                    const remoteState = await response.json();
+                    const cloudData = await response.json();
                     setUISuccessState();
-                    if (JSON.stringify(state) !== JSON.stringify(remoteState)) {
-                        state = remoteState;
-                        localStorage.setItem('retroState_' + currentPathKey, JSON.stringify(state));
+                    if (JSON.stringify(globalRoomState) !== JSON.stringify(cloudData)) {
+                        globalRoomState = cloudData;
+                        ensureTeamDataConsistency();
+                        localStorage.setItem(`localState_${tokenID}`, JSON.stringify(globalRoomState));
+                        renderSidebar();
                         renderBoard();
                     }
+                } else if (response.status === 404) {
+                    // If server lost data but we have local storage layout, restore it
+                    await pushWorkspaceUpdates();
                 } else {
-                    setUIErrorState("Local Mode (Sync engine error: " + response.status + ")");
+                    setUIErrorState(`Data save rejected: ${response.status}`);
                 }
             } catch (err) {
-                setUIErrorState("Local Mode (Sync engine blocked by firewall / offline)");
+                setUIErrorState("Local Mode (Sync server blocked by firewall / offline)");
             }
         }
 
-        async function pushData() {
-            const currentPathKey = getBackendPathKey();
-            localStorage.setItem('retroState_' + currentPathKey, JSON.stringify(state));
+        async function pushWorkspaceUpdates() {
+            if (!tokenID) return;
+            localStorage.setItem(`localState_${tokenID}`, JSON.stringify(globalRoomState));
             try {
-                const response = await fetch(`${APP_CONFIG.BUCKET_URL}${currentPathKey}`, {
+                const response = await fetch(`${APP_CONFIG.API_BASE}${tokenID}/workspace`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(state)
+                    body: JSON.stringify(globalRoomState)
                 });
-                
                 if (!response.ok) {
-                    setUIErrorState("Local Mode (Data save rejected: " + response.status + ")");
+                    setUIErrorState(`Data write rejected: ${response.status}`);
                 } else {
                     setUISuccessState();
                 }
@@ -604,16 +567,53 @@
             }
         }
 
+        function renderSidebar() {
+            const container = document.getElementById('teamContainer');
+            container.innerHTML = '';
+            globalRoomState.teamsList.forEach(team => {
+                const li = document.createElement('li');
+                li.className = `team-item ${team === selectedTeam ? 'active' : ''}`;
+                li.innerHTML = `<span>${escapeHTML(team)}</span>`;
+                li.onclick = () => {
+                    selectedTeam = team;
+                    renderSidebar();
+                    renderBoard();
+                    setUISuccessState();
+                };
+                container.appendChild(li);
+            });
+        }
+
+        async function createNewTeam() {
+            const input = document.getElementById('newTeamInput');
+            const name = input.value.trim();
+            if (!name) return;
+
+            if (globalRoomState.teamsList.map(t => t.toLowerCase()).includes(name.toLowerCase())) {
+                alert('A team with this name already exists.');
+                return;
+            }
+
+            globalRoomState.teamsList.push(name);
+            globalRoomState.teamsData[name] = { wentWell: [], notWell: [], improvements: [], appreciations: [] };
+            selectedTeam = name;
+            
+            input.value = '';
+            renderSidebar();
+            renderBoard();
+            await pushWorkspaceUpdates();
+        }
+
         function renderBoard() {
             const columns = ['wentWell', 'notWell', 'improvements', 'appreciations'];
+            const activeTeamData = globalRoomState.teamsData[selectedTeam] || { wentWell: [], notWell: [], improvements: [], appreciations: [] };
             
             columns.forEach(col => {
                 const container = document.getElementById(`${col}-cards`);
                 container.innerHTML = '';
+                const cardArray = activeTeamData[col] || [];
                 
-                if (!state[col]) state[col] = [];
-                
-                state[col].forEach(card => {
+                cardArray.forEach(card => {
                     let reactionsHtml = '';
                     for (const [key, symbol] of Object.entries(EMOJI_TYPES)) {
                         const count = card.reactions ? (card.reactions[key] || 0) : 0;
@@ -657,43 +657,42 @@
                 reactions: { thumbsUp: 0, party: 0, heart: 0, idea: 0 }
             };
 
-            if (!state[columnId]) state[columnId] = [];
-            state[columnId].push(newCard);
+            globalRoomState.teamsData[selectedTeam][columnId].push(newCard);
             renderBoard();
-            textarea.value = ''; 
+            textarea.value = '';
 
-            await pushData();
+            await pushWorkspaceUpdates();
         }
 
         async function reactCard(columnId, cardId, emojiKey) {
-            const card = state[columnId].find(c => c.id === cardId);
+            const card = globalRoomState.teamsData[selectedTeam][columnId].find(c => c.id === cardId);
             if (card) {
                 if (!card.reactions) card.reactions = { thumbsUp: 0, party: 0, heart: 0, idea: 0 };
                 card.reactions[emojiKey] = (card.reactions[emojiKey] || 0) + 1;
                 renderBoard();
-                await pushData();
+                await pushWorkspaceUpdates();
             }
         }
 
         async function deleteCard(columnId, cardId) {
             if (confirm('Delete this card for everyone?')) {
-                state[columnId] = state[columnId].filter(c => c.id === cardId);
+                globalRoomState.teamsData[selectedTeam][columnId] = globalRoomState.teamsData[selectedTeam][columnId].filter(c => c.id !== cardId);
                 renderBoard();
-                await pushData();
+                await pushWorkspaceUpdates();
             }
         }
 
         async function clearActiveBoard() {
             if (confirm(`Are you sure you want to completely clear the board for team "${selectedTeam}"?`)) {
-                state = { wentWell: [], notWell: [], improvements: [], appreciations: [] };
+                globalRoomState.teamsData[selectedTeam] = { wentWell: [], notWell: [], improvements: [], appreciations: [] };
                 renderBoard();
-                await pushData();
+                await pushWorkspaceUpdates();
             }
         }
 
         function copyRoomLink() {
             navigator.clipboard.writeText(window.location.href);
-            alert('Share link copied! Send this to your team. They can use the sidebar to find their board.');
+            alert('Share link copied! Send this to your team. New teams added to the sidebar will sync across everyone automatically.');
         }
 
         function toggleScreenshotMode() {

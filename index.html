@@ -40,7 +40,7 @@
             align-items: flex-start;
         }
 
-        /* Sidebar Style Profiles */
+        /* Sidebar Component Styles */
         .sidebar {
             width: 250px;
             background: white;
@@ -113,7 +113,7 @@
             border-top: 1px dashed #e5e7eb;
         }
 
-        /* Core Workspace Setup */
+        /* Core Retro Dashboard Layout */
         .main-content {
             flex-grow: 1;
             display: flex;
@@ -297,16 +297,8 @@
             transition: all 0.1s ease;
         }
 
-        .emoji-btn:hover {
-            background: #f3f4f6;
-            transform: scale(1.05);
-        }
-
-        .emoji-btn.has-votes {
-            background: #eff6ff;
-            border-color: #bfdbfe;
-            font-weight: bold;
-        }
+        .emoji-btn:hover { background: #f3f4f6; transform: scale(1.05); }
+        .emoji-btn.has-votes { background: #eff6ff; border-color: #bfdbfe; font-weight: bold; }
 
         .delete-btn {
             background: none;
@@ -316,12 +308,9 @@
             padding: 2px 6px;
             font-size: 0.85rem;
         }
-        .delete-btn:hover {
-            background: #fee2e2;
-            border-radius: 4px;
-        }
+        .delete-btn:hover { background: #fee2e2; border-radius: 4px; }
 
-        /* Screenshot Cleaners */
+        /* Screenshot Mask Classes */
         .screenshot-mode .sidebar,
         .screenshot-mode header,
         .screenshot-mode .card-form,
@@ -336,9 +325,7 @@
             padding: 0 4px 0 0;
         }
 
-        .screenshot-mode .emoji-btn.zero-votes {
-            display: none !important;
-        }
+        .screenshot-mode .emoji-btn.zero-votes { display: none !important; }
         
         #floatingReturnBtn {
             display: none;
@@ -348,9 +335,7 @@
             z-index: 1000;
             box-shadow: 0 4px 12px rgba(0,0,0,0.15);
         }
-        .screenshot-mode #floatingReturnBtn {
-            display: block !important;
-        }
+        .screenshot-mode #floatingReturnBtn { display: block !important; }
     </style>
 </head>
 <body>
@@ -372,7 +357,7 @@
             <header id="mainHeader">
                 <div>
                     <h1>Live Sprint Retrospective</h1>
-                    <div id="syncStatusIndicator" class="sync-status sync-connected">🔵 Initializing Core Connection...</div>
+                    <div id="syncStatusIndicator" class="sync-status sync-connected">🔵 Initializing Secure Stream...</div>
                 </div>
                 
                 <div class="controls">
@@ -430,21 +415,19 @@
     <script>
         // CONFIGURATION PARAMETERS CONFIG BLOCK 
         const APP_CONFIG = {
-            VERSION: "v3.1.0-foolproof",
-            API_BASE: "https://keyvalue.xyz/",
+            VERSION: "v3.2.0-cors-fixed",
+            API_BASE: "https://api.restful-api.dev/objects",
             POLL_INTERVAL_MS: 3000,
             DEFAULT_TEAMS: ["Alpha Squad", "Beta Squad", "General Retro"]
         };
 
         const EMOJI_TYPES = { thumbsUp: '👍', party: '🎉', heart: '❤️', idea: '💡' };
         
-        // Unified Global Blueprint State containing sidebar teams AND card values together
         let globalRoomState = {
             teamsList: [...APP_CONFIG.DEFAULT_TEAMS],
             teamsData: {}
         };
         
-        // Build initial structure blocks safely
         APP_CONFIG.DEFAULT_TEAMS.forEach(team => {
             globalRoomState.teamsData[team] = { wentWell: [], notWell: [], improvements: [], appreciations: [] };
         });
@@ -461,11 +444,9 @@
                 localStorage.setItem('retroAuthor', e.target.value);
             });
 
-            // If there is no token ID in the URL bar, generate a new one programmatically
             if (!tokenID) {
                 await generateNewGlobalRoom();
             } else {
-                // Instantly load local hardware backup to prevent layout flashing
                 const localBackup = localStorage.getItem(`localState_${tokenID}`);
                 if (localBackup) {
                     globalRoomState = JSON.parse(localBackup);
@@ -476,18 +457,28 @@
                 await fetchWorkspaceUpdates();
             }
 
-            // Fire active loop
             setInterval(fetchWorkspaceUpdates, APP_CONFIG.POLL_INTERVAL_MS);
         };
 
         async function generateNewGlobalRoom() {
             try {
-                const response = await fetch(`${APP_CONFIG.API_BASE}new`, { method: 'POST' });
+                // Initialize payload structure
+                const payload = {
+                    name: "Sprint Retro Board",
+                    data: globalRoomState
+                };
+
+                const response = await fetch(APP_CONFIG.API_BASE, { 
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
                 if (response.ok) {
-                    const rawToken = await response.text();
-                    tokenID = rawToken.trim().split('/').pop(); // Get pure token string
+                    const resJson = await response.json();
+                    tokenID = resJson.id; // Extract the valid public ID
                     window.location.hash = tokenID;
-                    await pushWorkspaceUpdates();
+                    setUISuccessState();
                     renderSidebar();
                     renderBoard();
                 } else {
@@ -521,15 +512,16 @@
         function setUISuccessState() {
             const indicator = document.getElementById('syncStatusIndicator');
             indicator.className = "sync-status sync-connected";
-            indicator.innerHTML = `🟢 Live Sync Room: <span>#${tokenID} (${selectedTeam})</span>`;
+            indicator.innerHTML = `🟢 Live Sync Room: <span>#${tokenID.substring(0,8)}... (${selectedTeam})</span>`;
         }
 
         async function fetchWorkspaceUpdates() {
             if (!tokenID) return;
             try {
-                const response = await fetch(`${APP_CONFIG.API_BASE}${tokenID}/workspace`);
+                const response = await fetch(`${APP_CONFIG.API_BASE}/${tokenID}`);
                 if (response.ok) {
-                    const cloudData = await response.json();
+                    const rawRecord = await response.json();
+                    const cloudData = rawRecord.data; // Extract custom data component
                     setUISuccessState();
                     if (JSON.stringify(globalRoomState) !== JSON.stringify(cloudData)) {
                         globalRoomState = cloudData;
@@ -539,10 +531,9 @@
                         renderBoard();
                     }
                 } else if (response.status === 404) {
-                    // If server lost data but we have local storage layout, restore it
                     await pushWorkspaceUpdates();
                 } else {
-                    setUIErrorState(`Data save rejected: ${response.status}`);
+                    setUIErrorState(`Data sync rejected: ${response.status}`);
                 }
             } catch (err) {
                 setUIErrorState("Local Mode (Sync server blocked by firewall / offline)");
@@ -553,9 +544,15 @@
             if (!tokenID) return;
             localStorage.setItem(`localState_${tokenID}`, JSON.stringify(globalRoomState));
             try {
-                const response = await fetch(`${APP_CONFIG.API_BASE}${tokenID}/workspace`, {
-                    method: 'POST',
-                    body: JSON.stringify(globalRoomState)
+                const payload = {
+                    name: "Sprint Retro Board",
+                    data: globalRoomState
+                };
+
+                const response = await fetch(`${APP_CONFIG.API_BASE}/${tokenID}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
                 });
                 if (!response.ok) {
                     setUIErrorState(`Data write rejected: ${response.status}`);
@@ -692,7 +689,7 @@
 
         function copyRoomLink() {
             navigator.clipboard.writeText(window.location.href);
-            alert('Share link copied! Send this to your team. New teams added to the sidebar will sync across everyone automatically.');
+            alert('Share link copied! Send this to your team to join the board.');
         }
 
         function toggleScreenshotMode() {
